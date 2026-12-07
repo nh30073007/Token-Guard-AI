@@ -20,13 +20,15 @@ class SemanticCacheEngine:
         # Here we simulate the exact-match hash layer.
         self._cache_store: Dict[str, CacheEntry] = {}
 
-    def _generate_hash(self, prompt: str) -> str:
-        """Creates a unique hash for exact prompt matching."""
-        return hashlib.sha256(prompt.strip().lower().encode()).hexdigest()
+    def _generate_hash(self, prompt: str, tenant_id: str = "default") -> str:
+        """Creates a tenant-scoped hash for exact prompt matching."""
+        namespace = str(tenant_id or "default")
+        cache_key = f"{namespace}\0{prompt.strip().lower()}"
+        return hashlib.sha256(cache_key.encode()).hexdigest()
 
-    def get(self, prompt: str) -> Optional[str]:
-        """Retrieve a response from cache if it exists and is not expired."""
-        prompt_hash = self._generate_hash(prompt)
+    def get(self, prompt: str, tenant_id: str = "default") -> Optional[str]:
+        """Retrieve a tenant-scoped cached response if it exists and is not expired."""
+        prompt_hash = self._generate_hash(prompt, tenant_id)
         
         if prompt_hash in self._cache_store:
             entry = self._cache_store[prompt_hash]
@@ -40,9 +42,15 @@ class SemanticCacheEngine:
             
         return None
 
-    def set(self, prompt: str, response: str, ttl_seconds: int = 3600):
-        """Save a new response to the cache."""
-        prompt_hash = self._generate_hash(prompt)
+    def set(
+        self,
+        prompt: str,
+        response: str,
+        ttl_seconds: int = 3600,
+        tenant_id: str = "default",
+    ):
+        """Save a tenant-scoped response to the cache."""
+        prompt_hash = self._generate_hash(prompt, tenant_id)
         self._cache_store[prompt_hash] = CacheEntry(
             response=response,
             created_at=time.time(),

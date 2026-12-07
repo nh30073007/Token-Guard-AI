@@ -1,5 +1,4 @@
-import hashlib
-from fastapi import APIRouter, Depends, Header
+﻿from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from typing import List, Dict, Any
 
@@ -20,8 +19,9 @@ from ...infrastructure.redis_vault.vault import EphemeralPIIVault
 
 # Core Config & WebSocket Manager
 from ...core.config import settings
+from ...core.security import verify_api_key
 from .ws import manager
-from .tenants import mock_tenants_db, mock_usage_db  # <-- ইমপোর্ট ডাটাবেস
+from .tenants import mock_tenants_db, mock_usage_db  # <-- à¦‡à¦®à¦ªà§‹à¦°à§à¦Ÿ à¦¡à¦¾à¦Ÿà¦¾à¦¬à§‡à¦¸
 
 router = APIRouter()
 
@@ -43,25 +43,6 @@ circuit_breakers = {
     "openai": CircuitBreaker(provider_name="openai")
 }
 
-async def verify_api_key(authorization: str = Header(...)):
-    """Validates the API Key and returns the Tenant info."""
-    if not authorization.startswith("Bearer "):
-        raise SecurityViolationError("Invalid authorization header format.")
-    
-    token = authorization.split(" ")[1]
-    
-    # Master Key (Admin) check
-    if token == settings.MASTER_API_KEY:
-        return {"id": "admin", "name": "Admin", "rate_limit": 999999}
-    
-    # Tenant API Key check
-    hashed_token = hashlib.sha256(token.encode()).hexdigest()
-    for tenant in mock_tenants_db:
-        if tenant["hashed_key"] == hashed_token:
-            return tenant
-    
-    raise SecurityViolationError("Invalid API Key.")
-
 @router.post("/chat/completions", response_model=ChatCompletionResponse)
 async def chat_completion(
     request: ChatCompletionRequest,
@@ -73,8 +54,13 @@ async def chat_completion(
     
     # 1. Rate Limiting Check
     if tenant_id and tenant_id != "admin":
-        usage = mock_usage_db.get(tenant_id)
-        if usage and usage["requests"] >= tenant["rate_limit"]:
+        usage = mock_usage_db.setdefault(
+            tenant_id, {"requests": 0, "tokens": 0}
+        )
+        usage.setdefault("requests", 0)
+        usage.setdefault("tokens", 0)
+
+        if usage["requests"] >= tenant["rate_limit"]:
             raise RateLimitError() # Custom Error (429)
     
     # 2. Extract the user's prompt
@@ -99,8 +85,18 @@ async def chat_completion(
         vault_token = await pii_vault.store_pii(pii_data)
 
     # 4. Check Semantic Cache
-    cached_response = cache_engine.get(safe_prompt)
+    cached_response = cache_engine.get(
+        safe_prompt,
+        tenant_id=tenant_id or "default"
+    )
     if cached_response:
+        if tenant_id and tenant_id != "admin":
+            usage = mock_usage_db.setdefault(
+                tenant_id, {"requests": 0, "tokens": 0}
+            )
+            usage.setdefault("requests", 0)
+            usage.setdefault("tokens", 0)
+            usage["requests"] += 1
         await manager.broadcast({
             "event": "request_completed",
             "model": "cache",
@@ -141,6 +137,36 @@ async def chat_completion(
             breaker.record_failure()
         raise ProviderError(provider_name, str(e))
 
+    # Normalize provider usage safely.
+    provider_usage = (
+        llm_response.get("usage")
+        if isinstance(llm_response, dict)
+        else None
+    )
+
+    raw_prompt_tokens = (
+        provider_usage.get("prompt_tokens", 0)
+        if isinstance(provider_usage, dict)
+        else 0
+    )
+    raw_completion_tokens = (
+        provider_usage.get("completion_tokens", 0)
+        if isinstance(provider_usage, dict)
+        else 0
+    )
+
+    prompt_tokens = (
+        raw_prompt_tokens
+        if type(raw_prompt_tokens) is int and raw_prompt_tokens >= 0
+        else 0
+    )
+    completion_tokens = (
+        raw_completion_tokens
+        if type(raw_completion_tokens) is int and raw_completion_tokens >= 0
+        else 0
+    )
+    total_tokens = prompt_tokens + completion_tokens
+
     # 7. De-anonymize PII
     final_content = llm_response["content"]
     if vault_token:
@@ -150,16 +176,21 @@ async def chat_completion(
                 final_content = final_content.replace(f"<{placeholder}>", original_value)
 
     # 8. Save to Cache
-    cache_engine.set(safe_prompt, final_content)
+    cache_engine.set(
+        safe_prompt,
+        final_content,
+        tenant_id=tenant_id or "default"
+    )
 
     # 9. Update Usage in Database
     if tenant_id and tenant_id != "admin":
-        if tenant_id in mock_usage_db:
-            mock_usage_db[tenant_id]["requests"] += 1
-            mock_usage_db[tenant_id]["tokens"] += (
-                llm_response["usage"]["prompt_tokens"] + 
-                llm_response["usage"]["completion_tokens"]
-            )
+        usage = mock_usage_db.setdefault(
+            tenant_id, {"requests": 0, "tokens": 0}
+        )
+        usage.setdefault("requests", 0)
+        usage.setdefault("tokens", 0)
+        usage["requests"] += 1
+        usage["tokens"] += total_tokens
 
     # 10. Live Broadcast
     await manager.broadcast({
@@ -176,8 +207,8 @@ async def chat_completion(
         model=decision.model_name,
         choices=[ChatCompletionChoice(index=0, message=ChatMessage(role="assistant", content=final_content), finish_reason="stop")],
         usage=Usage(
-            prompt_tokens=llm_response["usage"]["prompt_tokens"],
-            completion_tokens=llm_response["usage"]["completion_tokens"],
-            total_tokens=llm_response["usage"]["prompt_tokens"] + llm_response["usage"]["completion_tokens"]
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=total_tokens
         )
     )

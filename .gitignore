@@ -1,4 +1,4 @@
-﻿# Environment and secrets
+# Environment and secrets
 .env
 .env.*
 !.env.example
@@ -49,3 +49,7 @@ Thumbs.db
 *.tmp
 *.bak
 *.swp
+# Local security and test backups (never commit)
+aegis-phase2-test-fix-backup-20261207-135055/
+aegis-phase2-test-fix-backup-20261207-140556/
+aegis-phase2-test-recovery-20261207-135257/

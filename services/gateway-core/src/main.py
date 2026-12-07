@@ -11,12 +11,20 @@ app = FastAPI(
     description="Enterprise-Grade AI Gateway by Token Guard AI"
 )
 
+allowed_origins = [
+    origin.strip()
+    for origin in settings.CORS_ALLOWED_ORIGINS.split(",")
+    if origin.strip()
+]
+if "*" in allowed_origins:
+    raise ValueError("Wildcard CORS origins are not permitted.")
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-ID"],
 )
 
 app.include_router(chat_router, prefix="/v1", tags=["Chat"])
