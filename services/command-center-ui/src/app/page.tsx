@@ -1,37 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+
 import { motion } from "framer-motion";
 import TopNav from "@/components/TopNav";
 import NeuralMap from "@/components/NeuralMap";
-import { socket } from "@/lib/socket";
+
 import { Zap } from "lucide-react";
 
 export default function Dashboard() {
-  const [piiLogs, setPiiLogs] = useState<string[]>([]);
-  const [liveEvent, setLiveEvent] = useState<string | null>(null);
 
-  useEffect(() => {
-    socket.connect();
-    const unsubscribe = socket.onMessage((data) => {
-      if (data.event === "request_completed") {
-        setLiveEvent(`Live: ${data.model} cost $${data.cost}`);
-        if (data.pii_intercepted) {
-          setPiiLogs(prev => [
-            `Intercepted: PII Detected on request at ${new Date().toLocaleTimeString()}`,
-            ...prev.slice(0, 4)
-          ]);
-        }
-      } else if (data.event === "security_alert") {
-        setPiiLogs(prev => [
-          `CRITICAL: ${data.type} detected! Reason: ${data.reason.substring(0, 50)}...`,
-          ...prev.slice(0, 4)
-        ]);
-      }
-    });
 
-    return () => unsubscribe();
-  }, []);
+
 
   return (
     <div className="min-h-screen bg-[#070b14] text-slate-200">
@@ -67,7 +46,7 @@ export default function Dashboard() {
               68.4%
             </div>
             <div className="text-slate-400 mt-2 font-medium">COST REDUCTION</div>
-            {liveEvent && <div className="text-xs text-emerald-300 mt-2 animate-pulse">{liveEvent}</div>}
+
           </div>
 
           {/* Live Wave Graph */}
@@ -116,20 +95,7 @@ export default function Dashboard() {
           >
             <h2 className="text-sm font-semibold tracking-widest text-slate-300 mb-4">PII GUARDRAIL & SECURITY</h2>
             <div className="flex-1 space-y-2 overflow-y-auto font-mono text-[10px]">
-              {piiLogs.length === 0 ? (
-                <div className="text-slate-500 italic">Waiting for live events...</div>
-              ) : (
-                piiLogs.map((log, i) => (
-                  <motion.div 
-                    key={i}
-                    initial={{ opacity: 0, x: -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    className="bg-red-500/10 border border-red-500/30 text-red-400 p-2 rounded-lg backdrop-blur-sm shadow-[0_0_10px_rgba(239,68,68,0.2)]"
-                  >
-                    {log}
-                  </motion.div>
-                ))
-              )}
+              <div className="text-slate-500 italic">Security monitoring events will appear when authenticated monitoring is enabled.</div>
             </div>
           </motion.div>
 

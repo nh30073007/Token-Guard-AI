@@ -2,13 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { motion } from "framer-motion";
+
+
+import type { GlobeMethods } from "react-globe.gl";
 
 // Dynamically import Globe to avoid SSR issues
 const Globe = dynamic(() => import("react-globe.gl"), { ssr: false });
 
 export default function NeuralMap() {
-  const globeRef = useRef<any>(null);
+  const globeRef = useRef<GlobeMethods | undefined>(undefined);
   const [globeReady, setGlobeReady] = useState(false);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
   const containerRef = useRef<HTMLDivElement>(null);
@@ -81,7 +83,7 @@ export default function NeuralMap() {
           
           // Add markers for traffic locations
           htmlElementsData={trafficData}
-          htmlElement={(d: any) => {
+          htmlElement={() => {
             const el = document.createElement("div");
             el.innerHTML = `
               <div class="relative flex items-center justify-center group">
